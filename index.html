@@ -113,7 +113,7 @@ canvas#c{touch-action:none}
 </form>
 <div class="view" id="view">
 <button type="button" id="closeview">Close preview</button>
-<canvas id="c" width="1131" height="1600" role="img" aria-label="Poster preview"></canvas>
+<canvas id="c" width="1131" height="1600" role="img" tabindex="0" aria-label="Poster preview. Click a photo to select it, then use the arrow keys to move it; Shift plus an arrow key moves it further."></canvas>
 <label>Download size<select id="size"><option value="2" selected>High quality, 2262 × 3200 (best for print)</option><option value="1">Standard, 1131 × 1600 (WhatsApp, Instagram)</option></select></label>
 <button class="main" id="save" type="button">Download poster</button>
 <button type="button" id="share">Share poster</button>
@@ -360,6 +360,9 @@ function draw(){
   const m=$('mini');if(m)m.getContext('2d').drawImage(cv,0,0,m.width,m.height);
   const lc=$('lclip');if(lc)lc.hidden=!logoOver;
 }
+// exporting skips the on-screen selection ring; sel/announcedSel track which
+// photo the arrow keys nudge
+let exporting=false,sel=-1,announcedSel=-1;
 function drawPoster(){
   hits.length=0;logoOver=false;
   if(typeof markTabs==='function')markTabs();
@@ -397,6 +400,11 @@ function drawPoster(){
     lines.forEach((ln,j)=>fit(ln,x+s/2,y+s+f+7+j*(f+1),sz,maxW));
     fit((p.cls||'S8 E1').toUpperCase(),x+s/2,y+s+f+7+lines.length*(f+1),f,maxW);
   });
+  // ring around the photo the pointer or the arrow keys are working on
+  if(!exporting&&sel>=0&&students[sel]&&students[sel].img){
+    const h=hits.find(k=>k[3]===sel);
+    if(h){g.save();g.strokeStyle='#1b4673';g.lineWidth=3;round(h[0]-5,h[1]-5,h[2]+10,h[2]+10,26);g.stroke();g.restore()}
+  }
   const top=HEAD+2*gap+blockH;
   g.fillStyle='#3d5575';g.font='italic 500 48px PosterSerif,Georgia,serif';
   g.fillText(`For securing ${$('type').value} at`,mid,top+36);
@@ -542,9 +550,11 @@ function segment(rid,hid){
 }
 segment('typeSeg','type');segment('nSeg','n');syncSegs();
 // copy the company name into the logo search box, but never overwrite text the
-// user typed there themselves (lsearchMine = the last value we copied in)
+// user typed there themselves (lsearchMine = the last value we copied in);
+// while we own the box, typing here also runs the logo search for us
 let lsearchMine='';
-$('company').oninput=e=>{saveSoon();const s=$('lsearch');if(!s.value.trim()||s.value===lsearchMine){s.value=e.target.value;lsearchMine=s.value}};
+$('company').oninput=e=>{saveSoon();const s=$('lsearch');
+  if(!s.value.trim()||s.value===lsearchMine){s.value=e.target.value;lsearchMine=s.value;scheduleLogoSearch(e.target.value)}};
 $('tabs').addEventListener('keydown',e=>{
   const bs=[...$('tabs').children],k=bs.indexOf(document.activeElement);
   if(k<0)return;
@@ -701,7 +711,8 @@ $('clear').onclick=()=>{
 function renderBlob(k){
   const off=document.createElement('canvas');off.width=cv.width*k;off.height=cv.height*k;
   const main=g;g=off.getContext('2d');g.scale(k,k);g.imageSmoothingQuality='high';
-  try{drawPoster()}finally{g=main;draw()}
+  exporting=true;
+  try{drawPoster()}finally{exporting=false;g=main;draw()}
   return new Promise(r=>off.toBlob(r,'image/png'));
 }
 // a drag or paste can carry several versions of a picture; try each until one loads
@@ -797,7 +808,7 @@ cv.addEventListener('pointerdown',e=>{
   pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(drag&&pts.size===2){const[a,b]=[...pts.values()];drag.pinch={d:Math.hypot(a.x-b.x,a.y-b.y),z:students[drag.i].z};return}
   const h=hitAt(...toCanvas(e));if(!h){pts.delete(e.pointerId);return}
-  const i=h[3];showTab(i);
+  const i=h[3];showTab(i);sel=i;
   drag={i,s:h[2],sx:e.clientX,sy:e.clientY,px:students[i].x,py:students[i].y,pinch:null};
   try{cv.setPointerCapture(e.pointerId)}catch(_){}
   cv.style.cursor='grabbing';
@@ -831,6 +842,32 @@ cv.addEventListener('wheel',e=>{
   e.preventDefault();const p=students[h[3]];
   p.z=clampN(p.z*Math.exp(-e.deltaY/500),1,3);sync(h[3]);
 },{passive:false});
+// arrow keys nudge the selected photo (Shift = 10px); ignored while a form
+// control or a segmented button has focus, since those use the arrows themselves
+function selPhoto(){
+  if(sel>=0&&students[sel]&&students[sel].img&&hits.some(k=>k[3]===sel))return sel;
+  const k=hits.findIndex(k=>students[k[3]].img);
+  sel=k<0?-1:hits[k][3];
+  return sel;
+}
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].indexOf(e.key)<0)return;
+  const a=document.activeElement;
+  if(a&&a!==document.body&&(a.isContentEditable||/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(a.tagName)))return;
+  const i=selPhoto();if(i<0)return;
+  const box=hits.find(k=>k[3]===i);if(!box)return;
+  e.preventDefault();
+  const p=students[i],s=box[2],k=Math.max(s/p.img.width,s/p.img.height)*p.z;
+  const w=p.img.width*k,h=p.img.height*k,step=e.shiftKey?10:1;
+  const dx=e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0;
+  const dy=e.key==='ArrowUp'?-step:e.key==='ArrowDown'?step:0;
+  // the photo is drawn at box-(size-overflow)*offset, so raising the offset slides it back
+  if(w-s>1)p.x=clampN(p.x-dx/(w-s),0,1);
+  if(h-s>1)p.y=clampN(p.y-dy/(h-s),0,1);
+  if(i!==announcedSel){announcedSel=i;$('msg').textContent=`Photo ${i+1} selected — arrow keys move it, Shift for bigger steps.`}
+  sync(i);
+});
 $('mini').onclick=openView;
 $('mini').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openView()}};
 bg.onload=draw;
@@ -1059,13 +1096,14 @@ async function useFoundLogo(c){
   $('msg').textContent='Logo loaded from '+c.src+'.';
   saveSoon();
 }
-$('lsearch').oninput=()=>{
-  lsearchMine='';
+// one debounced search path, used by both the search box and the company field
+function scheduleLogoSearch(q){
   clearTimeout(searchTimer);
-  const q=$('lsearch').value.trim();
+  q=(q||'').trim();
   if(q.length<2){searchSeq++;$('lresults').hidden=true;$('lresults').replaceChildren();return}
   searchTimer=setTimeout(()=>logoSearch(q),600);
-};
+}
+$('lsearch').oninput=()=>{lsearchMine='';scheduleLogoSearch($('lsearch').value)};
 $('lsearch').onkeydown=e=>{
   if(e.key==='Enter'){e.preventDefault();clearTimeout(searchTimer);const q=$('lsearch').value.trim();if(q.length>=2)logoSearch(q)}
 };
