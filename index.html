@@ -21,6 +21,8 @@ input[type=range]{padding:0}
 button{font:600 15px system-ui,sans-serif;border-radius:6px;border:1px solid var(--accent);background:none;color:var(--accent);padding:10px;cursor:pointer}
 button.main{background:var(--accent);color:var(--on)}
 .row{display:flex;gap:8px}.row>*{flex:1}
+#drop{border:2px dashed var(--line);border-radius:8px;padding:18px 12px;text-align:center;font-size:13px;color:var(--mute);caret-color:transparent}
+#drop.over,#drop:focus{border-color:var(--accent)}
 #msg{font-size:13px;color:var(--mute);margin:0}
 </style>
 <style>
@@ -34,6 +36,11 @@ button.main{background:var(--accent);color:var(--on)}
 <label>Type<select id="type"><option value="placement">Placement</option><option value="internship">Internship</option></select></label>
 <label>Number of students<select id="n"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option><option>6</option></select></label>
 <label>Company logo<input type="file" id="logo" accept="image/*"></label>
+<div id="drop" contenteditable="true" inputmode="none" role="textbox" aria-label="Paste or drop the company logo here">Drop the logo here, or paste a copied image (on a phone, press and hold, then Paste)</div>
+<label>Logo size<input type="range" id="lz" min="0.4" max="2.5" step="0.01" value="1"></label>
+<div class="row"><label>Move logo left or right<input type="range" id="lx" min="-300" max="300" step="1" value="0"></label>
+<label>Move logo up or down<input type="range" id="ly" min="-120" max="120" step="1" value="0"></label></div>
+<button type="button" id="lreset">Reset logo</button>
 </fieldset>
 <div id="list" style="display:flex;flex-direction:column;gap:12px"></div>
 </form>
@@ -96,11 +103,15 @@ function draw(){
   g.fillStyle='#3d5575';g.font='italic 500 48px PosterSerif,Georgia,serif';
   g.fillText(`For securing ${$('type').value} at`,mid,top+36);
   const by=top+68;
-  if(logo)g.drawImage(logo,mid-lw/2,by,lw,lh);
+  if(logo){
+    const z=+$('lz').value,w=lw*z,h=lh*z;
+    g.save();g.beginPath();g.rect(M+2,top+52,cv.width-2*M-4,cv.height-M-top-54);g.clip();
+    g.drawImage(logo,mid-w/2+ +$('lx').value,by+(lh-h)/2+ +$('ly').value,w,h);g.restore();
+  }
   else{g.lineWidth=1;g.strokeStyle='#8a99ad';g.setLineDash([8,8]);round(mid-bw/2,by,bw,bh,16);g.stroke();g.setLineDash([]);g.fillStyle='#56657a';g.font='600 30px PosterSerif,Georgia,serif';g.fillText('Company logo',mid,by+bh/2+10)}
 }
-function load(input,done){
-  const file=input.files[0];if(!file)return;
+function load(file,done){
+  if(!file)return;
   const url=URL.createObjectURL(file),im=new Image();
   im.onload=()=>{done(im);draw()};
   im.onerror=()=>{$('msg').textContent='That image could not be opened. Use a JPG or PNG.'};
@@ -129,12 +140,31 @@ students.forEach((p,i)=>{
   };
   $('name'+i).oninput=e=>{p.name=e.target.value.trim();draw()};
   $('cls'+i).oninput=e=>{p.cls=e.target.value.trim();draw()};
-  $('ph'+i).onchange=e=>load(e.target,im=>p.img=im);
+  $('ph'+i).onchange=e=>load(e.target.files[0],im=>p.img=im);
   for(const k of['z','x','y'])$(k+i).oninput=e=>{p[k]=+e.target.value;draw()};
 });
 function count(){[...$('list').children].forEach((d,i)=>d.hidden=i>=+$('n').value);draw()}
 $('n').onchange=count;$('type').onchange=draw;
-$('logo').onchange=e=>load(e.target,im=>logo=im);
+function resetLogo(){$('lz').value=1;$('lx').value=0;$('ly').value=0}
+function setLogo(file){load(file,im=>{logo=im;resetLogo();$('msg').textContent='Logo added.'})}
+const imageIn=list=>[...list||[]].find(f=>f.type.startsWith('image/'));
+$('logo').onchange=e=>setLogo(e.target.files[0]);
+for(const k of['lz','lx','ly'])$(k).oninput=draw;
+$('lreset').onclick=()=>{resetLogo();draw()};
+const drop=$('drop');
+drop.onbeforeinput=e=>e.preventDefault();
+document.addEventListener('paste',e=>{
+  const file=imageIn(e.clipboardData.files);
+  if(file){e.preventDefault();setLogo(file)}
+  else if(drop.contains(e.target)){e.preventDefault();$('msg').textContent='No image was found in what you pasted. Copy the image itself, not its link.'}
+});
+document.addEventListener('dragover',e=>{e.preventDefault();drop.classList.toggle('over',drop.contains(e.target))});
+document.addEventListener('drop',e=>{
+  e.preventDefault();drop.classList.remove('over');
+  if(!drop.contains(e.target))return;
+  const file=imageIn(e.dataTransfer.files);
+  if(file)setLogo(file);else $('msg').textContent='Drop an image file saved on this device.';
+});
 $('f').onsubmit=e=>e.preventDefault();
 const dl=window.claude?.use?window.claude.use('downloads'):Promise.resolve(null);
 $('save').onclick=async()=>{
