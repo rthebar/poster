@@ -338,7 +338,7 @@ function layout(n){
   // get a much wider gutter between the columns (90 vs 42) — the frame has the
   // width to spare, and it is what keeps the photos from looking cramped.
   const big=n<3,mid=n==3||n==4;
-  const s=big?424:mid?295:270,f=big?40:mid?26:30;
+  const s=big?424:mid?295:270,f=big?40:mid?28:30;
   const rows=n==3?[2,1]:n<3?[n]:n==4?[2,2]:[3,n-3];
   const box=rows.length>1?(mid?[640,140]:[463,170]):[469,235];
   return{s,f,rows,box,colG:mid?90:G,rowGap:mid?26:28,foot:mid?[32,28]:[36,32]};
